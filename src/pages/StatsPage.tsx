@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { BookOpen, CheckCircle2, Clock3, LibraryBig, Star, Timer, TrendingUp } from 'lucide-react'
 import { Cover } from '@/components/ui/Cover'
@@ -49,7 +50,7 @@ function Panel({
   className?: string
 }) {
   return (
-    <section className={cn('rounded-2xl border border-line bg-surface/50 p-5', className)}>
+    <section className={cn('card-elevated rounded-2xl border border-line bg-surface/55 p-5', className)}>
       <h2 className="text-[11px] font-medium uppercase tracking-[0.18em] text-faint">{title}</h2>
       <div className="mt-4">{children}</div>
     </section>
@@ -304,17 +305,25 @@ export function StatsPage() {
                       <span>最近 14 天</span>
                       <span>{formatDuration(totalSeconds)} 累计</span>
                     </div>
-                    <div className="flex h-24 items-end gap-1.5">
+                    <div className="flex h-24 items-end gap-1.5 pt-4">
                       {buckets.map((bucket) => (
                         <div
                           key={bucket.date}
-                          className="group flex h-full flex-1 items-end"
+                          className="group relative flex h-full flex-1 items-end"
                           title={`${bucket.label} · ${formatDuration(bucket.seconds)}`}
                         >
+                          <span className="pointer-events-none absolute -top-7 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-surface px-1.5 py-0.5 text-[9.5px] tabular-nums text-ink opacity-0 shadow-md transition-opacity group-hover:opacity-100">
+                            {bucket.label} · {formatDurationShort(bucket.seconds)}
+                          </span>
                           <div
-                            className="w-full rounded-t bg-teal/60 transition-colors group-hover:bg-teal"
+                            className={cn(
+                              'w-full rounded-t-md transition-all duration-200',
+                              bucket.seconds > 0
+                                ? 'bg-gradient-to-t from-teal/60 to-teal group-hover:brightness-110'
+                                : 'bg-surface-3/80 group-hover:bg-surface-3',
+                            )}
                             style={{
-                              height: `${bucket.seconds ? Math.max(5, (bucket.seconds / chartMax) * 100) : 2}%`,
+                              height: `${bucket.seconds ? Math.max(8, (bucket.seconds / chartMax) * 100) : 4}%`,
                             }}
                           />
                         </div>
@@ -354,14 +363,18 @@ export function StatsPage() {
                   </div>
                   <div>
                     <p className="mb-2 text-[10px] uppercase tracking-[0.16em] text-faint">最常读</p>
-                    <div className="space-y-1.5">
+                    <div className="space-y-1">
                       {topReadingBooks.map((entry) => (
-                        <div key={entry.bookId} className="flex items-center gap-2 text-[11.5px]">
+                        <Link
+                          key={entry.bookId}
+                          to={`/read/${entry.bookId}`}
+                          className="flex items-center gap-2 rounded-lg px-2 py-1 text-[11.5px] transition-colors hover:bg-surface-2"
+                        >
                           <span className="min-w-0 flex-1 truncate text-ink-soft">{entry.title}</span>
                           <span className="shrink-0 tabular-nums text-faint">
                             {formatDuration(entry.seconds)}
                           </span>
-                        </div>
+                        </Link>
                       ))}
                     </div>
                   </div>
@@ -383,20 +396,26 @@ export function StatsPage() {
               {topRated.length ? (
                 <div className="space-y-1">
                   {topRated.map((item, index) => (
-                    <div key={item.id} className="flex items-center gap-3 rounded-xl px-1 py-1.5">
+                    <Link
+                      key={item.id}
+                      to={`/item/${item.id}`}
+                      className="group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-surface-2/80"
+                    >
                       <span className="w-4 text-center font-display text-sm text-faint">{index + 1}</span>
                       <Cover src={item.cover} title={item.title} className="h-14 w-10 shrink-0" rounded="rounded-md" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12.5px] text-ink">{item.title}</p>
+                        <p className="truncate text-[12.5px] text-ink transition-colors group-hover:text-accent">
+                          {item.title}
+                        </p>
                         <p className="mt-0.5 text-[10px] text-faint">
                           {[regionLabel(item.type, item.country), item.year].filter(Boolean).join(' · ')}
                         </p>
                       </div>
-                      <span className="flex items-center gap-1 text-[12px] font-medium text-accent">
+                      <span className="flex items-center gap-1 text-[12px] font-medium tabular-nums text-accent">
                         <Star size={11} className="fill-accent" />
                         {item.rating?.toFixed(1)}
                       </span>
-                    </div>
+                    </Link>
                   ))}
                 </div>
               ) : (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeLibrary, mergeRecords, type Syncable } from '../src/lib/sync/merge'
+import { mergeLibrary, mergeRecords, sameLibraryContent, type Syncable } from '../src/lib/sync/merge'
 import type { LibraryBackup } from '../src/lib/types'
 
 interface Row extends Syncable {
@@ -91,5 +91,39 @@ describe('mergeLibrary', () => {
     expect((merged.bookmarks[0] as unknown as Row).name).toBe('local')
     expect(merged.books).toHaveLength(1)
     expect(merged.exportedAt).toBe(2)
+  })
+})
+
+describe('sameLibraryContent', () => {
+  const base = (): LibraryBackup => ({
+    version: 1,
+    app: 'meme',
+    exportedAt: 100,
+    media: [],
+    bookmarks: [],
+    books: [],
+    notes: [
+      { id: 'n1', title: 'A', content: 'hi', tags: [], createdAt: 1, updatedAt: 10 },
+      { id: 'n2', title: 'B', content: 'yo', tags: [], createdAt: 2, updatedAt: 20 },
+    ],
+    readingSessions: [],
+  })
+
+  it('ignores exportedAt and record ordering', () => {
+    const a = base()
+    const b = { ...base(), exportedAt: 9999, notes: [...base().notes].reverse() }
+    expect(sameLibraryContent(a, b)).toBe(true)
+  })
+
+  it('detects content and tombstone changes', () => {
+    const a = base()
+    const b = {
+      ...base(),
+      notes: [
+        { ...base().notes[0], deletedAt: 30, updatedAt: 30 },
+        base().notes[1],
+      ],
+    }
+    expect(sameLibraryContent(a, b)).toBe(false)
   })
 })

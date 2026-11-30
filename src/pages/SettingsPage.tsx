@@ -95,7 +95,7 @@ export function SettingsPage() {
   const importRef = useRef<HTMLInputElement>(null)
   const [storage, setStorage] = useState<{ usage: number; quota: number }>()
   const counts = useLiveQuery(async () => {
-    const [media, bookmarks, books, notes, pages, covers, contents] = await Promise.all([
+    const [media, bookmarks, books, notes, pagesCount, covers, contentsCount] = await Promise.all([
       db.media.toArray(),
       db.bookmarks.toArray(),
       db.books.toArray(),
@@ -104,15 +104,28 @@ export function SettingsPage() {
       db.covers.count(),
       db.contents.count(),
     ])
+    const deletedBooks = books.filter((item) => Boolean(item.deletedAt))
+    const reclaimable = (
+      await Promise.all(
+        deletedBooks.map(async (book) => {
+          const [hasContent, pageCount] = await Promise.all([
+            db.contents.get(book.id),
+            db.pages.where('bookId').equals(book.id).count(),
+          ])
+          return Boolean(hasContent || pageCount > 0)
+        }),
+      )
+    ).filter(Boolean).length
+
     return {
       media: media.filter((item) => !item.deletedAt).length,
       bookmarks: bookmarks.filter((item) => !item.deletedAt).length,
       books: books.filter((item) => !item.deletedAt).length,
       notes: notes.filter((item) => !item.deletedAt).length,
-      deleted: books.filter((item) => item.deletedAt).length,
-      pages,
+      deleted: reclaimable,
+      pages: pagesCount,
       covers,
-      contents,
+      contents: contentsCount,
     }
   }, []) ?? { media: 0, bookmarks: 0, books: 0, notes: 0, deleted: 0, pages: 0, covers: 0, contents: 0 }
 
@@ -156,7 +169,7 @@ export function SettingsPage() {
       setLastSync(result.at)
       setMessage({
         tone: 'ok',
-        text: `同步完成：${result.media} 条目 / ${result.bookmarks} 书签 / ${result.books} 本书 / ${result.notes} 条备忘录。${result.pushed ? '已推送。' : ''}`,
+        text: `同步完成：${result.media} 条目 / ${result.bookmarks} 书签 / ${result.books} 本书 / ${result.notes} 条备忘录。${result.pushed ? '已推送变更。' : '已是最新，无需推送。'}`,
       })
       toast('同步完成', 'success')
       window.dispatchEvent(new Event('meme:synced'))

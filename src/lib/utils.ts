@@ -37,6 +37,21 @@ export function normalizeUrl(raw: string): string {
   return `https://${value}`
 }
 
+export function safeHref(raw?: string): string | undefined {
+  if (!raw) return undefined
+  const value = raw.trim()
+  if (!value) return undefined
+  try {
+    const parsed = new URL(value, 'https://example.invalid')
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+      return value
+    }
+    return undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function formatDate(ts?: number): string {
   if (!ts) return ''
   return new Intl.DateTimeFormat('zh-CN', {

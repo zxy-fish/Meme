@@ -8,25 +8,31 @@ import { Input } from '@/components/ui/Input'
 import { BookmarkDialog } from '@/components/bookmarks/BookmarkDialog'
 import { db } from '@/lib/db'
 import type { Bookmark } from '@/lib/types'
-import { cn, gradientFor, groupTags, hostname } from '@/lib/utils'
+import { cn, gradientFor, groupTags, hostname, safeHref } from '@/lib/utils'
 
 function Favicon({ url, title }: { url: string; title: string }) {
-  const [failed, setFailed] = useState(false)
+  const [stage, setStage] = useState<0 | 1 | 2>(0)
   const host = hostname(url)
+  const sources = [
+    host ? `https://${host}/favicon.ico` : '',
+    host ? `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico` : '',
+  ]
+  const currentSrc = stage < 2 ? sources[stage] : undefined
+
   return (
     <div
-      className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl text-[13px] font-semibold text-white"
+      className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl text-[13px] font-semibold text-white shadow-sm ring-1 ring-inset ring-white/10"
       style={{ backgroundImage: gradientFor(host) }}
     >
-      {failed ? (
+      {!currentSrc ? (
         <span>{title.slice(0, 1).toUpperCase()}</span>
       ) : (
         <img
-          src={`https://www.google.com/s2/favicons?domain=${host}&sz=64`}
+          src={currentSrc}
           alt=""
-          className="h-5 w-5"
+          className="h-5 w-5 rounded-sm object-contain"
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => setStage((s) => (s < 2 ? ((s + 1) as 0 | 1 | 2) : 2))}
         />
       )}
     </div>
@@ -141,23 +147,29 @@ export function BookmarksPage() {
           </div>
         ) : filtered.length ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {filtered.map((item, index) => (
+            {filtered.map((item, index) => {
+              const href = safeHref(item.url)
+              return (
               <article
                 key={item.id}
-                className="group animate-fade-up rounded-2xl border border-line bg-surface/55 p-4 transition-colors hover:border-line-strong hover:bg-surface"
+                className="card-elevated group animate-fade-up rounded-2xl border border-line bg-surface/60 p-4 hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface"
                 style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}
               >
                 <div className="flex items-start gap-3">
                   <Favicon url={item.url} title={item.title} />
                   <div className="min-w-0 flex-1">
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block truncate text-[13.5px] font-medium text-ink transition-colors hover:text-accent"
-                    >
-                      {item.title}
-                    </a>
+                    {href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block truncate text-[13.5px] font-medium text-ink transition-colors hover:text-accent"
+                      >
+                        {item.title}
+                      </a>
+                    ) : (
+                      <span className="block truncate text-[13.5px] font-medium text-ink">{item.title}</span>
+                    )}
                     <p className="mt-0.5 truncate text-[10.5px] text-faint">{hostname(item.url)}</p>
                   </div>
                   <button
@@ -166,7 +178,7 @@ export function BookmarksPage() {
                       setEditing(item)
                       setDialogOpen(true)
                     }}
-                    className="rounded-lg p-1.5 text-faint opacity-0 transition-all hover:bg-surface-2 hover:text-ink group-hover:opacity-100"
+                    className="rounded-lg p-1.5 text-faint opacity-100 transition-all hover:bg-surface-2 hover:text-ink lg:opacity-0 lg:group-hover:opacity-100"
                     aria-label="编辑书签"
                   >
                     <Pencil size={13} />
@@ -184,23 +196,31 @@ export function BookmarksPage() {
                 <div className="mt-3.5 flex items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap gap-1">
                     {item.tags.slice(0, 3).map((entry) => (
-                      <span key={entry} className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-ink-soft">
+                      <button
+                        key={entry}
+                        type="button"
+                        onClick={() => setTag(entry)}
+                        className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent"
+                      >
                         {entry}
-                      </span>
+                      </button>
                     ))}
                   </div>
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-faint transition-colors hover:border-accent/40 hover:text-accent"
-                    aria-label="打开链接"
-                  >
-                    <ExternalLink size={12} />
-                  </a>
+                  {href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-faint transition-colors hover:border-accent/40 hover:text-accent"
+                      aria-label="打开链接"
+                    >
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : null}
                 </div>
               </article>
-            ))}
+              )
+            })}
           </div>
         ) : (
           <EmptyState

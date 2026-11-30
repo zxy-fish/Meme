@@ -131,13 +131,17 @@ function parseNumber(value?: string): number | undefined {
 }
 
 function mapType(subject: BangumiSubject, fallback: MediaType): MediaType {
+  const platform = (subject.platform ?? '').toLowerCase()
   if (subject.type === 2) return 'anime'
   if (subject.type === 6) {
-    return fallback === 'tv' ? 'tv' : 'movie'
+    if (/电影|剧场|movie|film/.test(platform)) return 'movie'
+    if (/电视剧|日剧|美剧|韩剧|国产剧|英剧|tv|剧集/.test(platform)) return 'tv'
+    return fallback === 'movie' ? 'movie' : 'tv'
   }
   if (subject.type === 1) {
-    if (subject.platform === '漫画' || fallback === 'manga') return 'manga'
-    return fallback === 'novel' ? 'novel' : 'novel'
+    if (/漫画|comic|manga/.test(platform)) return 'manga'
+    if (/小说|轻小说|novel/.test(platform)) return 'novel'
+    return fallback === 'manga' ? 'manga' : 'novel'
   }
   return fallback
 }

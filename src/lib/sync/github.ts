@@ -1,6 +1,6 @@
 import { db, exportBackup } from '../db'
 import type { Bookmark, LibraryBackup, MediaItem, Note, ReadingSession, SyncConfig } from '../types'
-import { emptyBackup, mergeLibrary } from './merge'
+import { emptyBackup, mergeLibrary, sameLibraryContent } from './merge'
 
 const API = 'https://api.github.com'
 
@@ -114,7 +114,19 @@ export async function pullRemote(config: SyncConfig): Promise<RemoteFile> {
   if (response.status >= 400 || !response.data) {
     throw new SyncError(response.message ?? `读取仓库失败 (${response.status})`)
   }
-  const content = response.data.content
+  let content = response.data.content
+  // GitHub Contents API omits `content` (returns encoding: "none") for files > 1 MB.
+  // Fall back to the Git Blobs API using the file sha so large libraries never get wiped.
+  if (!content && response.data.sha) {
+    const blob = await api<{ content?: string; encoding?: string }>(
+      config,
+      `/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/blobs/${encodeURIComponent(response.data.sha)}`,
+    )
+    if (blob.status >= 400 || !blob.data?.content) {
+      throw new SyncError(blob.message ?? `读取远程备份块失败 (${blob.status})`)
+    }
+    content = blob.data.content
+  }
   if (!content) return { data: null, sha: response.data.sha }
   try {
     const parsed = JSON.parse(decodeBase64(content)) as LibraryBackup
@@ -180,37 +192,51 @@ async function runSync(config: SyncConfig): Promise<SyncResult> {
   }
 
   const merged = remote.data ? mergeLibrary(local, remote.data) : local
-  merged.exportedAt = Date.now()
+  const localChanged = !sameLibraryContent(merged, local)
+  const remoteChanged = !remote.data || !sameLibraryContent(merged, remote.data)
 
-  await applyBackup(merged)
+  if (localChanged) {
+    await applyBackup(merged)
+  }
 
   let sha = remote.sha
   let pushed = false
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const result = await pushRemote(config, merged, sha, attempt)
-    if (result.conflict) {
-      const latest = await pullRemote(config)
-      if (latest.data) {
-        const remerged = mergeLibrary(merged, latest.data)
-        remerged.exportedAt = Date.now()
-        Object.assign(merged, remerged)
-        await applyBackup(remerged)
+  if (remoteChanged) {
+    merged.exportedAt = Date.now()
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const result = await pushRemote(config, merged, sha, attempt)
+      if (result.conflict) {
+        const latest = await pullRemote(config)
+        if (latest.data) {
+          const remerged = mergeLibrary(merged, latest.data)
+          remerged.exportedAt = Date.now()
+          Object.assign(merged, remerged)
+          await applyBackup(remerged)
+          if (sameLibraryContent(remerged, latest.data)) {
+            pushed = false
+            break
+          }
+        }
+        sha = latest.sha
+        continue
       }
-      sha = latest.sha
-      continue
+      pushed = true
+      break
     }
-    pushed = true
-    break
   }
+
+  const activeMedia = merged.media.filter((item) => !item.deletedAt).length
+  const activeBookmarks = merged.bookmarks.filter((item) => !item.deletedAt).length
+  const activeBooks = merged.books.filter((item) => !item.deletedAt).length
+  const activeNotes = (merged.notes ?? []).filter((item) => !item.deletedAt).length
 
   localStorage.setItem('meme:lastSync', String(Date.now()))
   return {
-    merged:
-      merged.media.length + merged.bookmarks.length + merged.books.length + (merged.notes?.length ?? 0),
-    media: merged.media.length,
-    bookmarks: merged.bookmarks.length,
-    books: merged.books.length,
-    notes: merged.notes?.length ?? 0,
+    merged: activeMedia + activeBookmarks + activeBooks + activeNotes,
+    media: activeMedia,
+    bookmarks: activeBookmarks,
+    books: activeBooks,
+    notes: activeNotes,
     pushed,
     remoteFound: Boolean(remote.data),
     at: Date.now(),

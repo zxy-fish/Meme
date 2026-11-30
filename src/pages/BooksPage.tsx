@@ -57,28 +57,28 @@ function ComicThumb({ book }: { book: Book }) {
 function BookCover({ book }: { book: Book }) {
   return (
     <div
-      className="relative aspect-[3/4] overflow-hidden rounded-xl text-white shadow-[0_18px_40px_-22px_rgba(0,0,0,0.9)]"
+      className="relative aspect-[3/4] overflow-hidden rounded-xl text-white shadow-[0_18px_38px_-20px_rgba(0,0,0,0.85)] ring-1 ring-inset ring-white/15 transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-[0_26px_48px_-20px_rgba(0,0,0,0.95)] group-hover:ring-accent/35"
       style={{ backgroundImage: gradientFor(book.title) }}
     >
       {book.format === 'comic' ? <ComicThumb book={book} /> : null}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/5 to-transparent" />
-      <div className="absolute inset-y-0 left-0 w-[3px] bg-black/25" />
-      <div className="relative flex h-full flex-col justify-between p-3.5">
+      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/15" />
+      <div className="absolute inset-y-0 left-0 w-[6px] bg-gradient-to-r from-black/40 via-white/15 to-transparent" />
+      <div className="relative flex h-full flex-col justify-between p-3.5 pl-4">
         <div className="flex items-center justify-between">
-          <span className="rounded bg-black/40 px-1.5 py-0.5 text-[8px] uppercase tracking-[0.16em] text-white/70 backdrop-blur">
+          <span className="rounded-md bg-black/45 px-1.5 py-0.5 text-[8.5px] font-medium uppercase tracking-[0.16em] text-white/80 backdrop-blur-sm">
             {FORMAT_LABELS[book.format] ?? book.format}
           </span>
           <span className="text-[8px] uppercase tracking-[0.24em] text-white/45">Meme Reader</span>
         </div>
         <div>
-          <h3 className="line-clamp-4 font-display text-[20px] font-semibold leading-snug">
+          <h3 className="line-clamp-4 font-display text-[20px] font-semibold leading-snug drop-shadow-sm">
             {book.title}
           </h3>
           {book.author ? (
-            <p className="mt-1 line-clamp-1 text-[10px] text-white/55">{book.author}</p>
+            <p className="mt-1 line-clamp-1 text-[10px] text-white/65">{book.author}</p>
           ) : null}
         </div>
-        <div className="h-px w-7 bg-white/35" />
+        <div className="h-px w-8 bg-white/40" />
       </div>
     </div>
   )

@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate'
+import { unzip } from 'fflate'
 import { hashBytes, hashText } from '../utils'
 
 const IMAGE_RE = /\.(jpe?g|png|webp|gif|avif|bmp)$/i
@@ -51,22 +51,36 @@ function titleFromFiles(files: File[]): string {
   return base || '未命名漫画'
 }
 
+function unzipAsync(data: Uint8Array): Promise<Record<string, Uint8Array>> {
+  return new Promise((resolve, reject) => {
+    unzip(data, (error, result) => {
+      if (error) reject(error)
+      else resolve(result)
+    })
+  })
+}
+
 export async function readComicArchive(file: File): Promise<ComicImport> {
   const buffer = await file.arrayBuffer()
+  const hashPromise = hashBytes(buffer)
   let unzipped: Record<string, Uint8Array>
   try {
-    unzipped = unzipSync(new Uint8Array(buffer))
+    unzipped = await unzipAsync(new Uint8Array(buffer))
   } catch {
     throw new Error('这个压缩包读不了。漫画请用 ZIP / CBZ 格式。')
   }
   const entries = Object.entries(unzipped)
     .filter(([name]) => isComicImage(name))
-    .map(([name, data]) => ({
-      name,
-      blob: new Blob([data.slice()], { type: mimeForImage(name) }),
-      size: data.byteLength,
-      mime: mimeForImage(name),
-    }))
+    .map(([name, data]) => {
+      const mime = mimeForImage(name)
+      const bytes = new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength)
+      return {
+        name,
+        blob: new Blob([bytes], { type: mime }),
+        size: data.byteLength,
+        mime,
+      }
+    })
     .sort((a, b) => collator.compare(a.name, b.name))
 
   if (!entries.length) throw new Error('压缩包里没有找到图片')
@@ -74,7 +88,7 @@ export async function readComicArchive(file: File): Promise<ComicImport> {
     title: titleFromComicName(file.name),
     entries,
     size: file.size,
-    hash: await hashBytes(buffer),
+    hash: await hashPromise,
     fileName: file.name,
   }
 }

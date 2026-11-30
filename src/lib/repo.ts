@@ -468,19 +468,47 @@ export async function clearCoverCache(): Promise<void> {
 }
 
 export async function purgeDeletedContent(): Promise<{ books: number; pages: number; contents: number }> {
-  const deleted = await db.books.filter((book) => Boolean(book.deletedAt)).toArray()
-  await Promise.all(deleted.map((book) => purgeBook(book.id)))
+  const allBooks = await db.books.toArray()
+  const deleted = allBooks.filter((book) => Boolean(book.deletedAt))
+  const activeBookIds = new Set(allBooks.filter((book) => !book.deletedAt).map((book) => book.id))
 
-  const bookIds = new Set((await db.books.toArray()).map((book) => book.id))
-  const pages = await db.pages.toArray()
-  const orphanPages = pages.filter((page) => !bookIds.has(page.bookId))
-  if (orphanPages.length) await db.pages.bulkDelete(orphanPages.map((page) => page.id))
+  let cleanedBooks = 0
+  let cleanedPages = 0
+  let cleanedContents = 0
 
-  const contents = await db.contents.toArray()
-  const orphanContents = contents.filter((content) => !bookIds.has(content.id))
-  if (orphanContents.length) await db.contents.bulkDelete(orphanContents.map((content) => content.id))
+  // Keep deleted book tombstones in `db.books` so GitHub sync does not resurrect them;
+  // only reclaim heavy local blobs (TXT/PDF contents and comic pages).
+  for (const book of deleted) {
+    const [content, pageCount] = await Promise.all([
+      db.contents.get(book.id),
+      db.pages.where('bookId').equals(book.id).count(),
+    ])
+    if (content || pageCount > 0) {
+      await db.transaction('rw', db.contents, db.pages, async () => {
+        if (content) await db.contents.delete(book.id)
+        if (pageCount > 0) await db.pages.where('bookId').equals(book.id).delete()
+      })
+      cleanedBooks += 1
+      cleanedPages += pageCount
+      if (content) cleanedContents += 1
+    }
+  }
 
-  return { books: deleted.length, pages: orphanPages.length, contents: orphanContents.length }
+  const remainingPages = await db.pages.toArray()
+  const orphanPages = remainingPages.filter((page) => !activeBookIds.has(page.bookId))
+  if (orphanPages.length) {
+    await db.pages.bulkDelete(orphanPages.map((page) => page.id))
+    cleanedPages += orphanPages.length
+  }
+
+  const remainingContents = await db.contents.toArray()
+  const orphanContents = remainingContents.filter((content) => !activeBookIds.has(content.id))
+  if (orphanContents.length) {
+    await db.contents.bulkDelete(orphanContents.map((content) => content.id))
+    cleanedContents += orphanContents.length
+  }
+
+  return { books: cleanedBooks, pages: cleanedPages, contents: cleanedContents }
 }
 
 export async function purgeBook(id: string): Promise<void> {

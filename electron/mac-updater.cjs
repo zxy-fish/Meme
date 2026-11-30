@@ -163,6 +163,16 @@ function downloadFile(url, dest, onProgress, headers = {}) {
   })
 }
 
+function sha512File(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha512')
+    const stream = fs.createReadStream(filePath)
+    stream.on('data', (chunk) => hash.update(chunk))
+    stream.on('end', () => resolve(hash.digest('base64')))
+    stream.on('error', reject)
+  })
+}
+
 function createMacUpdater({ onState }) {
   let pending = null
   let zipPath = null
@@ -198,7 +208,7 @@ function createMacUpdater({ onState }) {
     onState({ status: 'downloading', percent: 0, message: null })
     await downloadFile(pending.url, dest, (percent) => onState({ status: 'downloading', percent }), pending.headers)
 
-    const digest = crypto.createHash('sha512').update(fs.readFileSync(dest)).digest('base64')
+    const digest = await sha512File(dest)
     if (pending.sha512 && digest !== pending.sha512) {
       fs.rmSync(dest, { force: true })
       throw new Error('安装包校验失败，请重试')

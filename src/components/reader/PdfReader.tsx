@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowLeft, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Loader2, ZoomIn, ZoomOut } from 'lucide-react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { db } from '@/lib/db'
 import { saveReadingProgress, updateBook } from '@/lib/repo'
 import { useSaveOnExit } from '@/lib/reader/useSaveOnExit'
 import type { Book } from '@/lib/types'
-import { clamp, cn } from '@/lib/utils'
+import { clamp } from '@/lib/utils'
 
 export function PdfReader({ book }: { book: Book }) {
   const navigate = useNavigate()
@@ -21,11 +21,13 @@ export function PdfReader({ book }: { book: Book }) {
   const [page, setPage] = useState(1)
   const [pageCount, setPageCount] = useState(book.pageCount ?? 0)
   const [fit, setFit] = useState<'page' | 'width'>('page')
+  const [zoom, setZoom] = useState(1)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
   const [rendering, setRendering] = useState(false)
   const hasNavigated = useRef(false)
+  const touchRef = useRef<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
     const element = viewportRef.current
@@ -97,10 +99,11 @@ export function PdfReader({ book }: { book: Book }) {
         const base = pdfPage.getViewport({ scale: 1 })
         const maxWidth = Math.max(240, size.width - 24)
         const maxHeight = Math.max(240, size.height - 24)
-        const scale =
+        const fitScale =
           fit === 'width'
             ? maxWidth / base.width
             : Math.min(maxWidth / base.width, maxHeight / base.height)
+        const scale = fitScale * zoom
         const viewport = pdfPage.getViewport({ scale: Math.max(0.2, Math.min(scale, 5)) })
         const canvas = canvasRef.current
         if (!canvas) return
@@ -125,11 +128,14 @@ export function PdfReader({ book }: { book: Book }) {
       cancelled = true
       task?.cancel()
     }
-  }, [document, page, fit, size])
+  }, [document, page, fit, zoom, size])
 
   useEffect(() => {
     if (!pageCount || !hasNavigated.current) return
-    void saveReadingProgress(book.id, 0, page - 1, (page / pageCount) * 100)
+    const timer = window.setTimeout(() => {
+      void saveReadingProgress(book.id, 0, page - 1, (page / pageCount) * 100)
+    }, 450)
+    return () => window.clearTimeout(timer)
   }, [book.id, page, pageCount])
 
   useEffect(() => {
@@ -142,6 +148,12 @@ export function PdfReader({ book }: { book: Book }) {
         event.preventDefault()
         hasNavigated.current = true
         setPage((current) => Math.min(pageCount || current, current + 1))
+      } else if (event.key === '+' || event.key === '=') {
+        setZoom((z) => clamp(Math.round((z + 0.15) * 100) / 100, 0.6, 2.5))
+      } else if (event.key === '-') {
+        setZoom((z) => clamp(Math.round((z - 0.15) * 100) / 100, 0.6, 2.5))
+      } else if (event.key === '0') {
+        setZoom(1)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -157,7 +169,7 @@ export function PdfReader({ book }: { book: Book }) {
 
   return (
     <div className="fixed inset-0 z-0 flex flex-col bg-[#0a0b0d] text-white">
-      <header className="relative z-20 flex h-14 shrink-0 items-center gap-1 px-2 sm:px-4">
+      <header className="relative z-20 flex h-14 shrink-0 items-center gap-1 border-b border-white/5 px-2 sm:px-4">
         <button
           type="button"
           onClick={() => navigate('/books')}
@@ -168,18 +180,68 @@ export function PdfReader({ book }: { book: Book }) {
         </button>
         <div className="min-w-0 flex-1 px-1">
           <p className="truncate text-[10px] uppercase tracking-[0.16em] text-white/40">PDF</p>
-          <p className="truncate text-[12px] text-white/80">{book.title}</p>
+          <p className="truncate text-[12px] text-white/85">{book.title}</p>
+        </div>
+        <div className="hidden items-center gap-0.5 sm:flex">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => clamp(Math.round((z - 0.15) * 100) / 100, 0.6, 2.5))}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+            aria-label="缩小"
+            title="缩小 (-)"
+          >
+            <ZoomOut size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom(1)}
+            className="min-w-[42px] rounded-full px-1.5 py-1 text-[10.5px] tabular-nums text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+            title="重置缩放 (0)"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => clamp(Math.round((z + 0.15) * 100) / 100, 0.6, 2.5))}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+            aria-label="放大"
+            title="放大 (+)"
+          >
+            <ZoomIn size={15} />
+          </button>
         </div>
         <button
           type="button"
-          onClick={() => setFit((current) => (current === 'page' ? 'width' : 'page'))}
+          onClick={() => {
+            setZoom(1)
+            setFit((current) => (current === 'page' ? 'width' : 'page'))
+          }}
           className="flex h-9 items-center rounded-full px-3 text-[11px] text-white/60 transition-colors hover:bg-white/10 hover:text-white"
         >
           {fit === 'page' ? '整页' : '适宽'}
         </button>
       </header>
 
-      <main ref={viewportRef} className="relative min-h-0 flex-1 overflow-hidden">
+      <main
+        ref={viewportRef}
+        className="relative min-h-0 flex-1 overflow-hidden"
+        onTouchStart={(event) => {
+          const touch = event.changedTouches[0]
+          touchRef.current = { x: touch.clientX, y: touch.clientY }
+        }}
+        onTouchEnd={(event) => {
+          if (!touchRef.current || zoom > 1.05) return
+          const touch = event.changedTouches[0]
+          const dx = touch.clientX - touchRef.current.x
+          const dy = touch.clientY - touchRef.current.y
+          touchRef.current = null
+          if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            hasNavigated.current = true
+            if (dx < 0) setPage((current) => Math.min(pageCount || current, current + 1))
+            else setPage((current) => Math.max(1, current - 1))
+          }
+        }}
+      >
         {loading ? (
           <div className="flex h-full items-center justify-center gap-2 text-[12px] text-white/45">
             <Loader2 size={16} className="animate-spin" />
@@ -204,7 +266,7 @@ export function PdfReader({ book }: { book: Book }) {
           </div>
         )}
         {rendering && !loading ? (
-          <div className="absolute right-4 top-3 flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 text-[10px] text-white/50 backdrop-blur">
+          <div className="absolute right-4 top-3 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[10px] text-white/60 backdrop-blur">
             <Loader2 size={11} className="animate-spin" />
             渲染中
           </div>

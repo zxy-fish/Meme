@@ -51,7 +51,9 @@
   --teal: #6fc7b6;
   --danger: #ef7a7a;
   --ok: #7dcf9a;
-  --shadow-soft: 0 24px 70px rgba(0, 0, 0, 0.45);
+  --shadow-soft: 0 24px 70px rgba(0, 0, 0, 0.48);
+  --shadow-card: 0 12px 32px -18px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --shadow-card-hover: 0 22px 46px -18px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --reader-paper: #f3ede1;
   --reader-ink: #2a251e;
 }
@@ -76,6 +78,8 @@
   --danger: #b8433f;
   --ok: #2f7a4f;
   --shadow-soft: 0 24px 70px rgba(60, 45, 20, 0.12);
+  --shadow-card: 0 10px 28px -18px rgba(45, 34, 16, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-card-hover: 0 18px 40px -18px rgba(45, 34, 16, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   --reader-paper: #f4eee2;
   --reader-ink: #2a251e;
 }
@@ -94,7 +98,9 @@
     margin: 0;
     min-height: 100dvh;
     background-color: var(--app);
-    background-image: radial-gradient(120% 70% at 85% -10%, rgba(232, 176, 106, 0.07), transparent 55%);
+    background-image:
+      radial-gradient(95% 55% at 88% -8%, rgba(232, 176, 106, 0.085), transparent 56%),
+      radial-gradient(65% 45% at 12% 108%, rgba(111, 199, 182, 0.045), transparent 55%);
     background-attachment: fixed;
     color: var(--ink);
     font-family: var(--font-ui);
@@ -344,4 +350,43 @@
 
 .animate-drawer {
   animation: drawer-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.card-elevated {
+  box-shadow: var(--shadow-card);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.card-elevated:hover {
+  box-shadow: var(--shadow-card-hover);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition: transform 140ms ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-fade-in,
+  .animate-scale-in,
+  .animate-slide-up,
+  .animate-drawer {
+    animation: none !important;
+  }
 }

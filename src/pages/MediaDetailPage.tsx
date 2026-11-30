@@ -11,6 +11,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Star,
   Tv,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -20,6 +21,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { MediaDialog } from '@/components/media/MediaDialog'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { countryName, regionLabel } from '@/lib/countries'
+import { useCachedCover } from '@/lib/covers'
 import { db } from '@/lib/db'
 import { bumpProgress, toggleFavorite, updateMedia } from '@/lib/repo'
 import {
@@ -29,8 +31,28 @@ import {
   UNIT_LABELS,
   type MediaStatus,
 } from '@/lib/types'
-import { cn, percentOf } from '@/lib/utils'
+import { cn, percentOf, safeHref } from '@/lib/utils'
 import { toast } from '@/store/toast'
+
+function CharacterAvatar({ src, name }: { src?: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  const resolved = useCachedCover(src)
+  return (
+    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-2 ring-1 ring-line">
+      {resolved && !failed ? (
+        <img
+          src={resolved}
+          alt=""
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <span className="font-display text-sm text-muted">{name.slice(0, 1)}</span>
+      )}
+    </div>
+  )
+}
 
 type Tab = 'synopsis' | 'characters' | 'read' | 'notes' | 'info'
 
@@ -48,6 +70,7 @@ export function MediaDetailPage() {
   }, [id])
   const [tab, setTab] = useState<Tab>('synopsis')
   const [editOpen, setEditOpen] = useState(false)
+  const backdropCover = useCachedCover(item?.cover)
 
   if (item === undefined) {
     return (
@@ -114,13 +137,15 @@ export function MediaDetailPage() {
         返回
       </button>
 
-      <section className="relative mt-3 overflow-hidden rounded-3xl border border-line bg-surface/40">
-        <img
-          src={item.cover}
-          alt=""
-          aria-hidden
-          className="absolute inset-0 h-full w-full scale-110 object-cover opacity-20 blur-3xl"
-        />
+      <section className="card-elevated relative mt-3 overflow-hidden rounded-3xl border border-line bg-surface/45">
+        {backdropCover ? (
+          <img
+            src={backdropCover}
+            alt=""
+            aria-hidden
+            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-20 blur-3xl"
+          />
+        ) : null}
         <div className="absolute inset-0 bg-gradient-to-br from-app/90 via-app/70 to-app/30" />
         <div className="relative flex flex-col gap-5 p-5 sm:flex-row sm:gap-7 sm:p-7">
           <Cover
@@ -146,6 +171,12 @@ export function MediaDetailPage() {
                 </span>
               ) : null}
               <StatusBadge status={item.status} size="md" />
+              {item.rating ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[10.5px] font-medium tabular-nums text-accent">
+                  <Star size={11} className="fill-accent" />
+                  {item.rating.toFixed(1)}
+                </span>
+              ) : null}
               {item.favorite ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[10.5px] text-accent">
                   <Heart size={11} className="fill-accent" /> 收藏
@@ -199,11 +230,11 @@ export function MediaDetailPage() {
                   标记看完
                 </Button>
               ) : null}
-              {item.sourceUrl ? (
+              {safeHref(item.sourceUrl) ? (
                 <a
-                  href={item.sourceUrl}
+                  href={safeHref(item.sourceUrl)}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] text-muted transition-colors hover:text-accent"
                 >
                   <ExternalLink size={13} />
@@ -285,13 +316,7 @@ export function MediaDetailPage() {
                   key={`${character.name}-${character.cv}`}
                   className="flex items-center gap-3 rounded-2xl border border-line bg-surface/50 p-3"
                 >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-2">
-                    {character.avatar ? (
-                      <img src={character.avatar} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <span className="font-display text-sm text-muted">{character.name.slice(0, 1)}</span>
-                    )}
-                  </div>
+                  <CharacterAvatar src={character.avatar} name={character.name} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-[13px] text-ink">{character.name}</span>

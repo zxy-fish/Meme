@@ -182,7 +182,7 @@ export function MediaDialog({
     setLoadingId(result.id)
     setError(undefined)
     try {
-      const draft = await fetchMetadata(result, form.type, { tmdbKey })
+      const draft = await fetchMetadata(result, result.type, { tmdbKey })
       setForm((current) => ({
         ...current,
         type: result.type,

@@ -11,8 +11,11 @@ import { SelectMenu } from '@/components/ui/SelectMenu'
 import { MediaCard } from '@/components/media/MediaCard'
 import { MediaDialog } from '@/components/media/MediaDialog'
 import { countryName, regionLabel } from '@/lib/countries'
+import { useCachedCover } from '@/lib/covers'
 import { yearKey, yearLabel, yearRank } from '@/lib/years'
 import { db } from '@/lib/db'
+import { bumpProgress } from '@/lib/repo'
+import { toast } from '@/store/toast'
 import {
   MEDIA_TYPES,
   STATUS_LABELS,
@@ -51,6 +54,7 @@ export function LibraryPage() {
   const all = items ?? []
   const doing = all.filter((item) => item.status === 'doing')
   const featured = doing[0]
+  const featuredBackdrop = useCachedCover(featured?.cover)
   const isFiltering =
     Boolean(query.trim()) || type !== 'all' || status !== 'all' || country !== 'all' || year !== 'all'
 
@@ -199,15 +203,17 @@ export function LibraryPage() {
         {showFeatured && featured ? (
           <Link
             to={`/item/${featured.id}`}
-            className="group relative mt-6 block overflow-hidden rounded-3xl border border-line bg-surface/60"
+            className="card-elevated group relative mt-6 block overflow-hidden rounded-3xl border border-line bg-surface/65 hover:border-accent/35"
           >
-            <img
-              src={featured.cover}
-              alt=""
-              aria-hidden
-              className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl transition-transform duration-700 group-hover:scale-125"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-app via-app/80 to-app/20" />
+            {featuredBackdrop ? (
+              <img
+                src={featuredBackdrop}
+                alt=""
+                aria-hidden
+                className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl transition-transform duration-700 group-hover:scale-125"
+              />
+            ) : null}
+            <div className="absolute inset-0 bg-gradient-to-r from-app via-app/80 to-app/25" />
             <div className="relative flex items-center gap-4 p-4 sm:gap-6 sm:p-5">
               <Cover
                 src={featured.cover}
@@ -242,9 +248,9 @@ export function LibraryPage() {
                       {percentOf(featured.progressCurrent, featured.progressTotal)}%
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/10">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3/80">
                     <div
-                      className="h-full rounded-full bg-accent"
+                      className="h-full rounded-full bg-gradient-to-r from-accent to-accent-strong"
                       style={{
                         width: `${Math.max(percentOf(featured.progressCurrent, featured.progressTotal), 3)}%`,
                       }}
@@ -252,9 +258,23 @@ export function LibraryPage() {
                   </div>
                 </div>
               </div>
-              <div className="hidden shrink-0 items-center gap-2 text-[12px] text-ink-soft sm:flex">
-                继续观看
-                <span className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-2 transition-colors group-hover:border-accent/40 group-hover:text-accent">
+              <div className="hidden shrink-0 items-center gap-2 sm:flex">
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    void bumpProgress(featured.id, 1).then(() => {
+                      toast(`已记录进度 +1 ${UNIT_LABELS[featured.progressUnit]}`, 'success')
+                    })
+                  }}
+                  className="inline-flex h-9 items-center gap-1 rounded-xl border border-line-strong bg-surface/85 px-3 text-[12px] font-medium text-ink backdrop-blur-md transition-all hover:border-accent/50 hover:bg-accent hover:text-accent-ink active:scale-95"
+                  title={`记录下一${UNIT_LABELS[featured.progressUnit]}`}
+                >
+                  <Plus size={13} />
+                  1 {UNIT_LABELS[featured.progressUnit]}
+                </button>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface-2/80 text-ink-soft transition-colors group-hover:border-accent/40 group-hover:text-accent">
                   <Sparkles size={14} />
                 </span>
               </div>

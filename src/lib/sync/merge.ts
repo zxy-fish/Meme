@@ -56,3 +56,24 @@ export function emptyBackup(): LibraryBackup {
     readingSessions: [],
   }
 }
+
+function canonicalCollection<T extends Syncable>(items?: T[]): T[] {
+  return [...(items ?? [])].sort((a, b) => a.id.localeCompare(b.id))
+}
+
+/**
+ * Compare two backups ignoring `exportedAt` and record ordering so auto-sync
+ * skips creating empty commits when nothing actually changed.
+ */
+export function sameLibraryContent(a: LibraryBackup, b: LibraryBackup): boolean {
+  const normalize = (backup: LibraryBackup) => ({
+    version: backup.version,
+    app: backup.app,
+    media: canonicalCollection(backup.media),
+    bookmarks: canonicalCollection(backup.bookmarks),
+    books: canonicalCollection(backup.books),
+    notes: canonicalCollection(backup.notes),
+    readingSessions: canonicalCollection(backup.readingSessions),
+  })
+  return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b))
+}

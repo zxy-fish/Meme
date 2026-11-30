@@ -18,20 +18,28 @@ export interface SearchResponse {
 
 const ALL_TYPES = ['anime', 'tv', 'novel'] as const
 
-/** Search every Bangumi type at once, so a title never hides behind the wrong filter. */
+/** Search across types at once, including TMDB when configured, so a title never hides behind the wrong filter. */
 async function searchAllTypes(
   query: string,
   options: ProviderOptions,
 ): Promise<SearchResponse> {
-  const groups = await Promise.all(
-    ALL_TYPES.map((type) => searchBangumi(query, type, options).catch(() => [])),
-  )
+  const hasTmdb = Boolean(options.tmdbKey?.trim())
+  const tasks: Promise<MetaSearchResult[]>[] = [
+    ...ALL_TYPES.map((type) => searchBangumi(query, type, options).catch(() => [])),
+    ...(hasTmdb
+      ? [
+          searchTmdb(query, 'movie', options).catch(() => []),
+          searchTmdb(query, 'tv', options).catch(() => []),
+        ]
+      : []),
+  ]
+  const groups = await Promise.all(tasks)
   // Keep the head of every type list, otherwise a long anime list would push
-  // the novel / TV matches past the cut-off.
+  // the novel / TV / movie matches past the cut-off.
   const seen = new Set<string>()
   const results: MetaSearchResult[] = []
   for (const group of groups) {
-    for (const result of group.slice(0, 8)) {
+    for (const result of group.slice(0, 6)) {
       const key = `${result.provider}-${result.id}`
       if (seen.has(key)) continue
       seen.add(key)
@@ -39,7 +47,7 @@ async function searchAllTypes(
     }
   }
   results.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-  return { provider: 'bangumi', results: results.slice(0, 18) }
+  return { provider: hasTmdb && results[0]?.provider === 'tmdb' ? 'tmdb' : 'bangumi', results: results.slice(0, 20) }
 }
 
 export async function searchMetadata(

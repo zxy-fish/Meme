@@ -14,8 +14,11 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import {
   ArrowLeft,
   Bookmark,
+  ChevronLeft,
+  ChevronRight,
   List,
   RotateCcw,
+  Search,
   Settings2,
   Trash2,
   X,
@@ -109,6 +112,8 @@ export function ReaderPage() {
   const [chapterIndex, setChapterIndex] = useState(0)
   const [page, setPage] = useState(0)
   const [totalPages, setTotalPages] = useState(1)
+  const [scrollRatio, setScrollRatio] = useState(0)
+  const [tocQuery, setTocQuery] = useState('')
   const [panel, setPanel] = useState<'toc' | 'settings' | null>(null)
   const [layout, setLayout] = useState({ width: 0, height: 0, gap: 48, padX: 22, padY: 18 })
 
@@ -116,7 +121,24 @@ export function ReaderPage() {
   const pending = useRef<{ mode: 'first' | 'last' | 'page'; page?: number } | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const activeChapterRef = useRef<HTMLButtonElement>(null)
   const touchRef = useRef<{ x: number; y: number } | null>(null)
+  const isScrollMode = prefs.pageMode === 'scroll'
+
+  useEffect(() => {
+    if (panel !== 'toc') return
+    const raf = requestAnimationFrame(() => {
+      activeChapterRef.current?.scrollIntoView({ block: 'center', behavior: 'instant' })
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [panel])
+
+  useEffect(() => {
+    if (!isScrollMode || !scrollRef.current) return
+    scrollRef.current.scrollTop = 0
+    setScrollRatio(0)
+  }, [chapterIndex, isScrollMode])
 
   useEffect(() => {
     initialized.current = false
@@ -213,10 +235,19 @@ export function ReaderPage() {
 
   const percent = useMemo(() => {
     if (!data?.content || !chapter) return 0
-    const within = (page + 1) / Math.max(totalPages, 1)
+    const within = isScrollMode
+      ? clamp(scrollRatio, 0, 1)
+      : (page + 1) / Math.max(totalPages, 1)
     const offset = chapter.start + clamp(within, 0, 1) * (chapter.end - chapter.start)
     return clamp((offset / Math.max(data.content.text.length, 1)) * 100, 0, 100)
-  }, [data?.content, chapter, page, totalPages])
+  }, [data?.content, chapter, page, totalPages, isScrollMode, scrollRatio])
+
+  const filteredChapters = useMemo(() => {
+    const keyword = tocQuery.trim().toLowerCase()
+    const mapped = chapters.map((entry, index) => ({ entry, index }))
+    if (!keyword) return mapped
+    return mapped.filter(({ entry }) => entry.title.toLowerCase().includes(keyword))
+  }, [chapters, tocQuery])
 
   const goNext = useCallback(() => {
     if (page < totalPages - 1) {
@@ -249,19 +280,22 @@ export function ReaderPage() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+      if (event.key === 'Escape') {
+        setPanel(null)
+        return
+      }
+      if (isScrollMode) return
       if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
         event.preventDefault()
         goNext()
       } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
         event.preventDefault()
         goPrev()
-      } else if (event.key === 'Escape') {
-        setPanel(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [goNext, goPrev, isTextBook])
+  }, [goNext, goPrev, isTextBook, isScrollMode])
 
   const activeBookId = data?.book?.id
 
@@ -429,65 +463,124 @@ export function ReaderPage() {
       <main
         ref={viewportRef}
         className="relative min-h-0 flex-1 overflow-hidden"
-        style={{ padding: `${layout.padY}px ${layout.padX}px` }}
-        onTouchStart={(event) => {
-          const touch = event.changedTouches[0]
-          touchRef.current = { x: touch.clientX, y: touch.clientY }
-        }}
-        onTouchEnd={(event) => {
-          if (!touchRef.current) return
-          const touch = event.changedTouches[0]
-          const dx = touch.clientX - touchRef.current.x
-          const dy = touch.clientY - touchRef.current.y
-          touchRef.current = null
-          if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-            if (dx < 0) goNext()
-            else goPrev()
-          }
-        }}
+        style={isScrollMode ? undefined : { padding: `${layout.padY}px ${layout.padX}px` }}
+        onTouchStart={
+          isScrollMode
+            ? undefined
+            : (event) => {
+                const touch = event.changedTouches[0]
+                touchRef.current = { x: touch.clientX, y: touch.clientY }
+              }
+        }
+        onTouchEnd={
+          isScrollMode
+            ? undefined
+            : (event) => {
+                if (!touchRef.current) return
+                const touch = event.changedTouches[0]
+                const dx = touch.clientX - touchRef.current.x
+                const dy = touch.clientY - touchRef.current.y
+                touchRef.current = null
+                if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                  if (dx < 0) goNext()
+                  else goPrev()
+                }
+              }
+        }
       >
-        <div
-          className="relative mx-auto overflow-hidden"
-          style={{ width: layout.width || undefined, height: layout.height || undefined }}
-        >
+        {isScrollMode ? (
           <div
-            key={chapterIndex}
-            ref={contentRef}
-            className="reader-page-text reader-columns"
-            style={{
-              width: layout.width,
-              height: layout.height,
-              columnWidth: layout.width,
-              columnGap: layout.gap,
-              transform: `translate3d(-${page * (layout.width + layout.gap)}px, 0, 0)`,
-              transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+            ref={scrollRef}
+            onScroll={(event) => {
+              const target = event.currentTarget
+              const maxScroll = Math.max(1, target.scrollHeight - target.clientHeight)
+              setScrollRatio(clamp(target.scrollTop / maxScroll, 0, 1))
             }}
+            className="h-full overflow-y-auto px-5 py-6 sm:px-10"
           >
-            <h2>{chapter?.title ?? ''}</h2>
-            {paragraphs.map((paragraph, index) => (
-              <p key={index}>{paragraph}</p>
-            ))}
-            {chapterIndex === chapters.length - 1 ? (
-              <p className="chap-end" style={{ textAlign: 'center', textIndent: 0, opacity: 0.4 }}>
-                · 全书完 ·
-              </p>
-            ) : null}
+            <article
+              className="reader-page-text mx-auto pb-16"
+              style={{ maxWidth: Math.min(760, Math.max(520, 860 - prefs.margin * 2)) }}
+            >
+              <h2>{chapter?.title ?? ''}</h2>
+              {paragraphs.map((paragraph, index) => (
+                <p key={index}>{paragraph}</p>
+              ))}
+              {chapterIndex === chapters.length - 1 ? (
+                <p className="chap-end" style={{ textAlign: 'center', textIndent: 0, opacity: 0.4 }}>
+                  · 全书完 ·
+                </p>
+              ) : null}
+              <div className="mt-10 flex items-center justify-between gap-3 border-t border-current/10 pt-5 text-[13px] opacity-80">
+                <button
+                  type="button"
+                  disabled={chapterIndex <= 0}
+                  onClick={() => jumpToChapter(chapterIndex - 1)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-current/15 px-3.5 py-2 transition-opacity hover:opacity-100 disabled:opacity-30"
+                >
+                  <ChevronLeft size={15} />
+                  上一章
+                </button>
+                <span className="text-[11px] tabular-nums opacity-55">
+                  {chapterIndex + 1} / {chapters.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={chapterIndex >= chapters.length - 1}
+                  onClick={() => jumpToChapter(chapterIndex + 1)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-current/15 px-3.5 py-2 transition-opacity hover:opacity-100 disabled:opacity-30"
+                >
+                  下一章
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </article>
           </div>
-        </div>
+        ) : (
+          <>
+            <div
+              className="relative mx-auto overflow-hidden"
+              style={{ width: layout.width || undefined, height: layout.height || undefined }}
+            >
+              <div
+                key={chapterIndex}
+                ref={contentRef}
+                className="reader-page-text reader-columns"
+                style={{
+                  width: layout.width,
+                  height: layout.height,
+                  columnWidth: layout.width,
+                  columnGap: layout.gap,
+                  transform: `translate3d(-${page * (layout.width + layout.gap)}px, 0, 0)`,
+                  transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                <h2>{chapter?.title ?? ''}</h2>
+                {paragraphs.map((paragraph, index) => (
+                  <p key={index}>{paragraph}</p>
+                ))}
+                {chapterIndex === chapters.length - 1 ? (
+                  <p className="chap-end" style={{ textAlign: 'center', textIndent: 0, opacity: 0.4 }}>
+                    · 全书完 ·
+                  </p>
+                ) : null}
+              </div>
+            </div>
 
-        <button
-          type="button"
-          onClick={goPrev}
-          className="absolute inset-y-0 left-0 z-10 w-[12%] cursor-w-resize"
-          aria-label="上一页"
-        />
-        <button
-          type="button"
-          onClick={goNext}
-          className="absolute inset-y-0 right-0 z-10 w-[12%] cursor-e-resize"
-          aria-label="下一页"
-        />
-
+            <button
+              type="button"
+              onClick={goPrev}
+              className="absolute inset-y-0 left-0 z-10 w-[12%] cursor-w-resize"
+              aria-label="上一页"
+            />
+            <button
+              type="button"
+              onClick={goNext}
+              className="absolute inset-y-0 right-0 z-10 w-[12%] cursor-e-resize"
+              aria-label="下一页"
+            />
+          </>
+        )}
       </main>
 
       <footer
@@ -496,7 +589,9 @@ export function ReaderPage() {
       >
         <span className="min-w-0 truncate opacity-45">{chapter?.title}</span>
         <span className="shrink-0 tabular-nums opacity-60">
-          {page + 1} / {totalPages} · {percent.toFixed(1)}%
+          {isScrollMode
+            ? `第 ${chapterIndex + 1} / ${chapters.length} 章 · ${percent.toFixed(1)}%`
+            : `${page + 1} / ${totalPages} · ${percent.toFixed(1)}%`}
         </span>
       </footer>
 
@@ -553,11 +648,27 @@ export function ReaderPage() {
             </p>
           )}
 
-          <p className="mb-2 text-[11px] uppercase tracking-[0.16em] text-faint">章节</p>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[11px] uppercase tracking-[0.16em] text-faint">
+              章节（{chapters.length}）
+            </p>
+          </div>
+          {chapters.length > 12 ? (
+            <div className="relative mb-2.5">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+              <input
+                value={tocQuery}
+                onChange={(event) => setTocQuery(event.target.value)}
+                placeholder="筛选章节…"
+                className="h-8 w-full rounded-lg border border-line bg-surface-2 pl-8 pr-2.5 text-[12px] text-ink outline-none placeholder:text-faint focus:border-accent/50"
+              />
+            </div>
+          ) : null}
           <div className="space-y-0.5">
-            {chapters.map((entry, index) => (
+            {filteredChapters.map(({ entry, index }) => (
               <button
                 key={`${entry.start}-${index}`}
+                ref={index === chapterIndex ? activeChapterRef : undefined}
                 type="button"
                 onClick={() => jumpToChapter(index)}
                 className={cn(
@@ -577,6 +688,32 @@ export function ReaderPage() {
 
       <SidePanel open={panel === 'settings'} onClose={() => setPanel(null)} title="阅读设置">
         <div className="space-y-7 p-4">
+          <section>
+            <p className="mb-2.5 text-[11px] uppercase tracking-[0.16em] text-faint">阅读方式</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  ['page', '左右翻页'],
+                  ['scroll', '上下滚动'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setReader({ pageMode: value })}
+                  className={cn(
+                    'rounded-xl border py-2 text-[12.5px] transition-colors',
+                    prefs.pageMode === value
+                      ? 'border-accent bg-accent-soft text-accent'
+                      : 'border-line text-ink-soft hover:bg-surface-2',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+
           <section>
             <p className="mb-2.5 text-[11px] uppercase tracking-[0.16em] text-faint">背景</p>
             <div className="grid grid-cols-4 gap-2">

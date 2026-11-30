@@ -13,7 +13,7 @@ const items = [
 
 export function BottomNav() {
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/85 backdrop-blur-2xl lg:hidden safe-bottom">
+    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/90 backdrop-blur-2xl lg:hidden">
       <div className="mx-auto flex max-w-lg items-stretch justify-between px-2 pt-1.5">
         {items.map((item) => (
           <NavLink
@@ -22,13 +22,16 @@ export function BottomNav() {
             end={item.to === '/'}
             className={({ isActive }) =>
               cn(
-                'flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl py-1.5 text-[10px] transition-colors',
-                isActive ? 'text-accent' : 'text-faint',
+                'relative flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl py-1.5 text-[10px] transition-colors',
+                isActive ? 'font-medium text-accent' : 'text-faint hover:text-muted',
               )
             }
           >
             {({ isActive }) => (
               <>
+                {isActive ? (
+                  <span className="absolute top-0 h-0.5 w-6 rounded-full bg-accent" />
+                ) : null}
                 <item.icon size={20} strokeWidth={isActive ? 2.2 : 1.8} />
                 <span className="truncate">{item.label}</span>
               </>

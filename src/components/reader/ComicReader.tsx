@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
@@ -9,6 +9,8 @@ import {
   LayoutGrid,
   Loader2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import { db } from '@/lib/db'
 import { saveReadingProgress, updateBook } from '@/lib/repo'
@@ -18,20 +20,23 @@ import { clamp, cn } from '@/lib/utils'
 
 export function ComicReader({ book }: { book: Book }) {
   const navigate = useNavigate()
-  const pages = useLiveQuery(
-    () => db.pages.where('bookId').equals(book.id).sortBy('index'),
+  // Only query the page count instead of pulling every Blob into RAM at once.
+  const pageCount = useLiveQuery(
+    () => db.pages.where('bookId').equals(book.id).count(),
     [book.id],
   )
   const [page, setPage] = useState(book.lastPage ?? 0)
   const [direction, setDirection] = useState<'rtl' | 'ltr'>(book.comicDirection ?? 'rtl')
   const [fit, setFit] = useState<'contain' | 'width'>('contain')
+  const [zoom, setZoom] = useState(1)
   const [gridOpen, setGridOpen] = useState(false)
   const [url, setUrl] = useState<string>()
   const initialized = useRef(false)
   const hasNavigated = useRef(false)
   const touchRef = useRef<{ x: number; y: number } | null>(null)
+  const urlCacheRef = useRef<Map<number, string>>(new Map())
 
-  const total = pages?.length ?? book.pageCount ?? 0
+  const total = pageCount ?? book.pageCount ?? 0
   const percent = total ? ((page + 1) / total) * 100 : 0
 
   useSaveOnExit(() => {
@@ -40,38 +45,97 @@ export function ComicReader({ book }: { book: Book }) {
   })
 
   useEffect(() => {
-    if (!pages?.length || initialized.current) return
+    initialized.current = false
+    hasNavigated.current = false
+    setPage(book.lastPage ?? 0)
+    setZoom(1)
+    for (const cached of urlCacheRef.current.values()) URL.revokeObjectURL(cached)
+    urlCacheRef.current.clear()
+    setUrl(undefined)
+  }, [book.id])
+
+  useEffect(() => {
+    return () => {
+      for (const cached of urlCacheRef.current.values()) URL.revokeObjectURL(cached)
+      urlCacheRef.current.clear()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!pageCount || initialized.current) return
     initialized.current = true
     // Same race as PDF: a fast page turn while pages are still loading
     // shouldn't be reset (and re-saved) to the stored position.
-    if (!hasNavigated.current) setPage(clamp(book.lastPage ?? 0, 0, pages.length - 1))
-  }, [pages, book.lastPage])
+    if (!hasNavigated.current) setPage(clamp(book.lastPage ?? 0, 0, pageCount - 1))
+  }, [pageCount, book.lastPage])
 
+  // On-demand load current page + preload adjacent pages, revoking distant Object URLs.
   useEffect(() => {
-    const current = pages?.[page]
-    if (!current) {
+    if (!pageCount) {
       setUrl(undefined)
       return
     }
-    const nextUrl = URL.createObjectURL(current.blob)
-    setUrl(nextUrl)
-    return () => URL.revokeObjectURL(nextUrl)
-  }, [pages, page])
+    let cancelled = false
+    const keep = new Set([page - 1, page, page + 1].filter((i) => i >= 0 && i < pageCount))
+
+    // Evict far-away object URLs to keep memory flat even on 300+ page volumes.
+    for (const [idx, cachedUrl] of urlCacheRef.current.entries()) {
+      if (!keep.has(idx)) {
+        URL.revokeObjectURL(cachedUrl)
+        urlCacheRef.current.delete(idx)
+      }
+    }
+
+    const loadIndex = async (idx: number): Promise<string | undefined> => {
+      const existing = urlCacheRef.current.get(idx)
+      if (existing) return existing
+      const record = await db.pages.where('[bookId+index]').equals([book.id, idx]).first()
+      if (!record || cancelled) return undefined
+      const created = URL.createObjectURL(record.blob)
+      if (cancelled) {
+        URL.revokeObjectURL(created)
+        return undefined
+      }
+      urlCacheRef.current.set(idx, created)
+      return created
+    }
+
+    const immediate = urlCacheRef.current.get(page)
+    if (immediate) setUrl(immediate)
+
+    void (async () => {
+      const activeUrl = await loadIndex(page)
+      if (!cancelled) setUrl(activeUrl)
+      // Preload next & previous pages in the background
+      for (const neighbor of [page + 1, page - 1]) {
+        if (keep.has(neighbor) && !urlCacheRef.current.has(neighbor)) {
+          void loadIndex(neighbor)
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [book.id, page, pageCount])
 
   useEffect(() => {
-    if (!pages?.length || !initialized.current || !hasNavigated.current) return
-    void saveReadingProgress(book.id, 0, page, percent)
-  }, [book.id, page, percent, pages?.length])
+    if (!pageCount || !initialized.current || !hasNavigated.current) return
+    const timer = window.setTimeout(() => {
+      void saveReadingProgress(book.id, 0, page, percent)
+    }, 450)
+    return () => window.clearTimeout(timer)
+  }, [book.id, page, percent, pageCount])
 
-  function goNext() {
+  const goNext = useCallback(() => {
     hasNavigated.current = true
     setPage((current) => Math.min(Math.max(total - 1, 0), current + 1))
-  }
+  }, [total])
 
-  function goPrev() {
+  const goPrev = useCallback(() => {
     hasNavigated.current = true
     setPage((current) => Math.max(0, current - 1))
-  }
+  }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -90,11 +154,17 @@ export function ComicReader({ book }: { book: Book }) {
       } else if (event.key === ' ') {
         event.preventDefault()
         goNext()
+      } else if (event.key === '+' || event.key === '=') {
+        setZoom((z) => clamp(Math.round((z + 0.2) * 10) / 10, 0.6, 2.4))
+      } else if (event.key === '-') {
+        setZoom((z) => clamp(Math.round((z - 0.2) * 10) / 10, 0.6, 2.4))
+      } else if (event.key === '0') {
+        setZoom(1)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [direction, total])
+  }, [direction, goNext, goPrev])
 
   async function toggleDirection() {
     const next = direction === 'rtl' ? 'ltr' : 'rtl'
@@ -102,7 +172,7 @@ export function ComicReader({ book }: { book: Book }) {
     await updateBook(book.id, { comicDirection: next })
   }
 
-  if (pages && pages.length === 0) {
+  if (pageCount === 0) {
     return (
       <div className="fixed inset-0 z-0 flex flex-col items-center justify-center gap-4 bg-[#0a0b0d] px-6 text-center text-white">
         <p className="font-display text-xl">这台设备还没有这个漫画文件</p>
@@ -122,7 +192,7 @@ export function ComicReader({ book }: { book: Book }) {
 
   return (
     <div className="fixed inset-0 z-0 flex flex-col bg-[#0a0b0d] text-white">
-      <header className="relative z-20 flex h-14 shrink-0 items-center gap-1 px-2 sm:px-4">
+      <header className="relative z-20 flex h-14 shrink-0 items-center gap-1 border-b border-white/5 px-2 sm:px-4">
         <button
           type="button"
           onClick={() => navigate('/books')}
@@ -132,12 +202,45 @@ export function ComicReader({ book }: { book: Book }) {
           <ArrowLeft size={18} />
         </button>
         <div className="min-w-0 flex-1 px-1">
-          <p className="truncate text-[10px] uppercase tracking-[0.16em] text-white/40">Comic</p>
-          <p className="truncate text-[12px] text-white/80">{book.title}</p>
+          <p className="truncate text-[10px] uppercase tracking-[0.16em] text-white/40">
+            Comic · {direction === 'rtl' ? '右 → 左' : '左 → 右'}
+          </p>
+          <p className="truncate text-[12px] text-white/85">{book.title}</p>
+        </div>
+        <div className="hidden items-center gap-0.5 sm:flex">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => clamp(Math.round((z - 0.2) * 10) / 10, 0.6, 2.4))}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+            aria-label="缩小"
+            title="缩小 (-)"
+          >
+            <ZoomOut size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom(1)}
+            className="min-w-[42px] rounded-full px-1.5 py-1 text-[10.5px] tabular-nums text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+            title="重置缩放 (0)"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => clamp(Math.round((z + 0.2) * 10) / 10, 0.6, 2.4))}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+            aria-label="放大"
+            title="放大 (+)"
+          >
+            <ZoomIn size={15} />
+          </button>
         </div>
         <button
           type="button"
-          onClick={() => setFit((current) => (current === 'contain' ? 'width' : 'contain'))}
+          onClick={() => {
+            setZoom(1)
+            setFit((current) => (current === 'contain' ? 'width' : 'contain'))
+          }}
           className="hidden h-9 items-center rounded-full px-3 text-[11px] text-white/60 transition-colors hover:bg-white/10 hover:text-white sm:flex"
         >
           {fit === 'contain' ? '适应高度' : '适应宽度'}
@@ -174,15 +277,23 @@ export function ComicReader({ book }: { book: Book }) {
           const dy = touch.clientY - touchRef.current.y
           touchRef.current = null
           if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-            if (dx < 0) goNext()
-            else goPrev()
+            // Respect RTL manga reading flow: swiping right advances in RTL, left advances in LTR.
+            if (direction === 'rtl') {
+              if (dx > 0) goNext()
+              else goPrev()
+            } else {
+              if (dx < 0) goNext()
+              else goPrev()
+            }
           }
         }}
       >
         <div
           className={cn(
             'h-full w-full',
-            fit === 'width' ? 'overflow-y-auto' : 'flex items-center justify-center overflow-hidden',
+            fit === 'width' || zoom > 1
+              ? 'overflow-auto'
+              : 'flex items-center justify-center overflow-hidden',
             fit === 'contain' && 'p-2 sm:p-4',
           )}
         >
@@ -190,9 +301,14 @@ export function ComicReader({ book }: { book: Book }) {
             <img
               src={url}
               alt={`${book.title} 第 ${page + 1} 页`}
+              style={
+                zoom !== 1
+                  ? { width: `${Math.round(zoom * 100)}%`, maxWidth: 'none', maxHeight: 'none' }
+                  : undefined
+              }
               className={cn(
-                'select-none',
-                fit === 'contain'
+                'select-none transition-transform duration-150',
+                zoom === 1 && fit === 'contain'
                   ? 'max-h-full max-w-full object-contain'
                   : 'mx-auto block w-full max-w-none',
               )}
@@ -257,7 +373,7 @@ export function ComicReader({ book }: { book: Book }) {
           </button>
         </div>
         <div className="mt-1 flex items-center justify-between text-[10px] text-white/40">
-          <span>{book.title}</span>
+          <span className="truncate">{book.title}</span>
           <span className="tabular-nums">
             {page + 1} / {total || '?'} · {percent.toFixed(1)}%
           </span>

@@ -2,27 +2,42 @@ import { useEffect } from 'react'
 import { db } from '../db'
 import { localDateKey } from '../reading-stats'
 import type { Book } from '../types'
-import { uuid } from '../utils'
 
 /**
- * Counts only time while the page is visible. The current session is written
- * every 20 seconds and on unmount / page hide, so background tabs and closed
- * app windows don't inflate reading time.
+ * Counts only time while the page is visible and aggregates into one daily
+ * record per (book, local date) so IndexedDB and GitHub sync stay compact.
  */
 export function useReadingTimer(book?: Book) {
   useEffect(() => {
     if (!book) return
 
-    const sessionId = uuid()
     const startedAt = Date.now()
     const date = localDateKey(new Date(startedAt))
-    let seconds = 0
+    const sessionId = `${book.id}:${date}`
+
+    let baseSeconds = 0
+    let baseStartedAt = startedAt
+    let loaded = false
+    let sessionSeconds = 0
     let segmentStart: number | null =
       document.visibilityState === 'visible' ? performance.now() : null
 
+    const loadPromise = db.readingSessions
+      .get(sessionId)
+      .then((existing) => {
+        if (existing) {
+          baseSeconds = existing.seconds
+          baseStartedAt = Math.min(existing.startedAt || startedAt, startedAt)
+        }
+        loaded = true
+      })
+      .catch(() => {
+        loaded = true
+      })
+
     const takeSegment = () => {
       if (segmentStart === null) return
-      seconds += (performance.now() - segmentStart) / 1000
+      sessionSeconds += (performance.now() - segmentStart) / 1000
       segmentStart = null
     }
 
@@ -33,20 +48,25 @@ export function useReadingTimer(book?: Book) {
     }
 
     const save = () => {
-      const total = Math.round(seconds)
-      if (total < 5) return
-      void db.readingSessions.put({
-        id: sessionId,
-        bookId: book.id,
-        mediaId: book.mediaId,
-        title: book.title,
-        format: book.format,
-        date,
-        seconds: total,
-        startedAt,
-        endedAt: Date.now(),
-        updatedAt: Date.now(),
-      })
+      const delta = Math.round(sessionSeconds)
+      if (delta < 5) return
+      const write = () => {
+        const now = Date.now()
+        void db.readingSessions.put({
+          id: sessionId,
+          bookId: book.id,
+          mediaId: book.mediaId,
+          title: book.title,
+          format: book.format,
+          date,
+          seconds: baseSeconds + delta,
+          startedAt: baseStartedAt,
+          endedAt: now,
+          updatedAt: now,
+        })
+      }
+      if (loaded) write()
+      else void loadPromise.then(write)
     }
 
     const flush = () => {

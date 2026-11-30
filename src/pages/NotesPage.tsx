@@ -22,7 +22,7 @@ import { NotePreview } from '@/components/notes/NotePreview'
 import { db } from '@/lib/db'
 import { createNote, deleteNote, toggleNotePin, updateNote } from '@/lib/repo'
 import type { Note } from '@/lib/types'
-import { cn, parseTags } from '@/lib/utils'
+import { cn, groupTags, parseTags } from '@/lib/utils'
 import { toast } from '@/store/toast'
 
 type SaveState = 'saved' | 'saving' | 'idle'
@@ -109,6 +109,7 @@ export function NotesPage() {
   const [tagsInput, setTagsInput] = useState('')
   const [draftId, setDraftId] = useState<string>()
   const [query, setQuery] = useState('')
+  const [activeTag, setActiveTag] = useState<string>('all')
   const [preview, setPreview] = useState(true)
   const [pane, setPane] = useState<Pane>('list')
   const [saveState, setSaveState] = useState<SaveState>('idle')
@@ -167,13 +168,30 @@ export function NotesPage() {
     return () => window.clearTimeout(timer)
   }, [selected, draftId, title, content, tagsInput])
 
+  const allTags = useMemo(
+    () => groupTags((notes ?? []).flatMap((note) => note.tags)),
+    [notes],
+  )
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'e') {
+        event.preventDefault()
+        setPreview((value) => !value)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase()
-    if (!keyword) return sorted
-    return sorted.filter((note) =>
-      [note.title, note.content, ...note.tags].join(' ').toLowerCase().includes(keyword),
-    )
-  }, [sorted, query])
+    return sorted.filter((note) => {
+      if (activeTag !== 'all' && !note.tags.includes(activeTag)) return false
+      if (!keyword) return true
+      return [note.title, note.content, ...note.tags].join(' ').toLowerCase().includes(keyword)
+    })
+  }, [sorted, query, activeTag])
 
   const groups = useMemo(() => {
     const pinned = filtered.filter((note) => note.pinned)
@@ -341,6 +359,38 @@ export function NotesPage() {
               <Plus size={17} />
             </Button>
           </div>
+
+          {allTags.length ? (
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-line px-3 py-2">
+              <button
+                type="button"
+                onClick={() => setActiveTag('all')}
+                className={cn(
+                  'shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] transition-colors',
+                  activeTag === 'all'
+                    ? 'bg-ink text-app'
+                    : 'bg-surface-2 text-muted hover:text-ink',
+                )}
+              >
+                全部
+              </button>
+              {allTags.slice(0, 10).map((entry) => (
+                <button
+                  key={entry.tag}
+                  type="button"
+                  onClick={() => setActiveTag((cur) => (cur === entry.tag ? 'all' : entry.tag))}
+                  className={cn(
+                    'shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] transition-colors',
+                    activeTag === entry.tag
+                      ? 'bg-accent text-accent-ink'
+                      : 'bg-surface-2 text-muted hover:text-ink',
+                  )}
+                >
+                  #{entry.tag}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {notes === undefined ? (
